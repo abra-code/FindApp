@@ -19,6 +19,31 @@ APP_SCRIPTS="$OMCTEST_APP/Contents/Resources/Scripts"
 APP_RESOURCES="$OMCTEST_APP/Contents/Resources"
 
 # ---------------------------------------------------------------------------
+# BSD find (macOS) or GNU find (Linux), as find.library.sh tells them apart
+# ---------------------------------------------------------------------------
+
+case "${OSTYPE:-}" in
+    darwin*) find_flavor=bsd ;;
+    *) find_flavor=gnu ;;
+esac
+
+# The start of the command the window builds with "stay on one volume" on (the default) for
+# <location>, and with the extended regex option when the second argument is "regex": BSD find
+# puts -x and -E before the location, GNU find puts -xdev and -regextype after it.
+find_head() { # <location> [regex]
+    if [ "$find_flavor" = "bsd" ]; then
+        printf "/usr/bin/find -x%s '%s'" "${2:+ -E}" "$1"
+    else
+        printf "/usr/bin/find '%s' -xdev%s" "$1" "${2:+ -regextype posix-extended}"
+    fi
+}
+
+# The token "stay on one volume" adds: -x on BSD find, -xdev on GNU find
+volume_token() {
+    if [ "$find_flavor" = "bsd" ]; then printf -- '-x'; else printf -- '-xdev'; fi
+}
+
+# ---------------------------------------------------------------------------
 # View ids, imported from the applet rather than restated here
 # ---------------------------------------------------------------------------
 
@@ -197,8 +222,10 @@ find_run_built_command_output() { # -> the command's stdout, sorted
 # Applet state
 # ---------------------------------------------------------------------------
 
+# As find.library.sh names it: the engine's OMC_APP_DATA_PATH (omctest exports it, API 9, inside
+# the per-file home), else the folder Find always used
 app_support_dir() {
-    printf '%s' "$HOME/Library/Application Support/com.abracode.Find"
+    printf '%s' "${OMC_APP_DATA_PATH:-$HOME/Library/Application Support/com.abracode.Find}"
 }
 
 configs_dir() {

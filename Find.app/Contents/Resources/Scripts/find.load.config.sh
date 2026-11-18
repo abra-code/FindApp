@@ -30,6 +30,10 @@ while IFS=$'\t' read -r CONTROL_ID CONTROL_VALUE; do
 	if [ -z "$CONTROL_ID" ]; then
 		continue
 	fi
+	# A config saved on a Mac names controls the Linux window does not have
+	if ! control_is_here "$CONTROL_ID"; then
+		continue
+	fi
 
 	# A config written before the ActionUI port spells a checkbox "1"/"0" and an
 	# unmade choice "". ActionUI accepts neither for those controls and drops the

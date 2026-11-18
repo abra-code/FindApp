@@ -35,7 +35,7 @@ reset_window
 omc_control "$LOCATION_ID" "/tmp"
 refresh
 check_status "the refresh exited cleanly" 0
-check "the preview shows the command" "/usr/bin/find -x '/tmp' -print" \
+check "the preview shows the command" "$(find_head /tmp) -print" \
     "$(ui_value "$COMMAND_PREVIEW_ID")"
 
 section "the regex switch is only meaningful for a full path search"
@@ -52,7 +52,7 @@ reset_window
 omc_control "$LOCATION_ID" "/tmp"
 omc_control "$PATTERN_KIND_ID" -ipath
 omc_fire find.pattern.choice.change "$PATTERN_KIND_ID" -ipath
-check "the preview was rewritten" "/usr/bin/find -x '/tmp' -print" \
+check "the preview was rewritten" "$(find_head /tmp) -print" \
     "$(ui_value "$COMMAND_PREVIEW_ID")"
 check "and regex became available" "enabled" "$(enabled_state "$USE_REGEX_ID")"
 
@@ -118,12 +118,14 @@ refresh
 check "a comparison wakes the grid"         "enabled" "$(enabled_state "$PERMISSIONS_GRID_ID")"
 
 section "each time row's number and unit follow that row's own choice"
+# The creation time row (52x) is Apple-only ("type:apple"): Linux's window has none
+if [ "$find_flavor" = "bsd" ]; then time_rows="51 52 53 54"; else time_rows="51 53 54"; fi
 reset_window
-for _row in 51 52 53 54; do
+for _row in $time_rows; do
     omc_control "${_row}1" "$NO_CHOICE_TAG"
 done
 refresh
-for _row in 51 52 53 54; do
+for _row in $time_rows; do
     check "row ${_row}1 set to Any leaves its number dead" "disabled" "$(enabled_state "${_row}2")"
     check "and its unit"                                   "disabled" "$(enabled_state "${_row}3")"
 done
@@ -133,21 +135,23 @@ refresh
 check "waking modification time wakes its number" "enabled" "$(enabled_state "$MTIME_NUMBER_ID")"
 check "and its unit"                              "enabled" "$(enabled_state "$MTIME_UNIT_ID")"
 check "but not last access's number"               "disabled" "$(enabled_state "$ATIME_NUMBER_ID")"
-check "nor creation time's"                        "disabled" "$(enabled_state "$BTIME_NUMBER_ID")"
+if [ "$find_flavor" = "bsd" ]; then
+    check "nor creation time's"                    "disabled" "$(enabled_state "$BTIME_NUMBER_ID")"
+fi
 check "nor last status change's"                   "disabled" "$(enabled_state "$CTIME_NUMBER_ID")"
 
 section "every choice handler updates the controls its own tab owns"
 reset_window
 omc_control "$LOCATION_ID" "/tmp"
 omc_fire find.size.choice.change "$SIZE_COMPARE_ID" +
-check "the size handler refreshed the preview" "/usr/bin/find -x '/tmp' -print" \
+check "the size handler refreshed the preview" "$(find_head /tmp) -print" \
     "$(ui_value "$COMMAND_PREVIEW_ID")"
 check "and enabled the number" "enabled" "$(enabled_state "$SIZE_NUMBER_ID")"
 
 reset_window
 omc_control "$LOCATION_ID" "/tmp"
 omc_fire find.permissions.choice.change "$PERMISSIONS_COMPARE_ID" -
-check "the permissions handler refreshed the preview" "/usr/bin/find -x '/tmp' -print" \
+check "the permissions handler refreshed the preview" "$(find_head /tmp) -print" \
     "$(ui_value "$COMMAND_PREVIEW_ID")"
 check "and enabled the grid" "enabled" "$(enabled_state "$PERMISSIONS_GRID_ID")"
 
@@ -171,7 +175,7 @@ reset_window
 omc_control "$LOCATION_ID" "/tmp"
 omc_control "$PATTERN_ID" '*.txt'
 omc_fire find.update.output "$PATTERN_ID" '*.txt'
-check "the preview picked the pattern up" "/usr/bin/find -x '/tmp' -iname '*.txt' -print" \
+check "the preview picked the pattern up" "$(find_head /tmp) -iname '*.txt' -print" \
     "$(ui_value "$COMMAND_PREVIEW_ID")"
 check "and nothing was enabled or disabled" "untouched" "$(enabled_state "$USE_REGEX_ID")"
 

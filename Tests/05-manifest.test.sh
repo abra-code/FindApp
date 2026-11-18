@@ -84,20 +84,21 @@ check "and the handler is what reads it" "yes" \
 section "the menu bar is built from JSON, not from a nib"
 # Info.plist is the switch: OMC only builds the bar programmatically (and only
 # then reads MainMenu.json) when NSMainNibFile is absent.
-check "Info.plist does not name a main nib" "yes" \
-    "$(/usr/libexec/PlistBuddy -c 'Print :NSMainNibFile' "$OMCTEST_APP/Contents/Info.plist" \
-        >/dev/null 2>&1 && echo no || echo yes)"
-check "NSPrincipalClass is still NSApplication" "NSApplication" \
-    "$(/usr/libexec/PlistBuddy -c 'Print :NSPrincipalClass' "$OMCTEST_APP/Contents/Info.plist" 2>/dev/null)"
+# Read with the engine's plister, which both systems have (PlistBuddy is macOS's only)
+info_value() { # <key>
+    "$OMC_OMC_SUPPORT_PATH/plister" get value "$OMCTEST_APP/Contents/Info.plist" "/$1" 2>/dev/null
+}
+check "Info.plist does not name a main nib" "" "$(info_value NSMainNibFile)"
+check "NSPrincipalClass is still NSApplication" "NSApplication" "$(info_value NSPrincipalClass)"
 # The nib hardcoded "About Find" / "Quit Find". The programmatic bar derives
 # those from the process name, which is the executable's filename, so a bundle
 # left on the stock OMCApplet binary name comes up with an App menu branded
 # OMCApplet. Nothing warns about it; it is only visible by looking at the menu.
-check "the executable is named for the app, not the stock OMC binary" "Find" \
-    "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$OMCTEST_APP/Contents/Info.plist" 2>/dev/null)"
+check "the executable is named for the app, not the stock OMC binary" "Find" "$(info_value CFBundleExecutable)"
+# Contents/MacOS on macOS, Contents/Linux on Linux
+if [ "$find_flavor" = "bsd" ]; then executable_folder=MacOS; else executable_folder=Linux; fi
 check "and that executable is the one in the bundle" "yes" \
-    "$([ -x "$OMCTEST_APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' \
-        "$OMCTEST_APP/Contents/Info.plist" 2>/dev/null)" ] && echo yes || echo no)"
+    "$([ -x "$OMCTEST_APP/Contents/$executable_folder/$(info_value CFBundleExecutable)" ] && echo yes || echo no)"
 check "MainMenu.json is present" "yes" \
     "$([ -f "$MENU_JSON" ] && echo yes || echo no)"
 check_absent "and MainMenu.nib is gone" "$BASE_LPROJ/MainMenu.nib"

@@ -102,6 +102,10 @@ for _field_id in $COMBO_FIELD_IDS; do
 done
 omc_run find.init
 for _field_id in $COMBO_FIELD_IDS; do
+    # The extended attributes combo is Apple-only ("type:apple"): Linux's window has none
+    if [ "$find_flavor" = "gnu" ] && [ "$_field_id" = "$XATTR_ID" ]; then
+        continue
+    fi
     pick_item "$_field_id" "picked-$_field_id"
     check "combo $_field_id received its item" "picked-$_field_id" "$(ui_value "$_field_id")"
 done

@@ -22,7 +22,15 @@ case "$config_name" in
 		;;
 esac
 
-configs_dir="$HOME/Library/Application Support/com.abracode.Find/Configs"
+# The same folder find.library.sh uses (which, sourced by the window's init, has already moved
+# an older Find's folder there): the engine's OMC_APP_DATA_PATH, else the folder Find always
+# used; and that older folder while it is still there and the new one is not (a move that failed)
+legacy_app_support_dir="$HOME/Library/Application Support/com.abracode.Find"
+app_support_dir="${OMC_APP_DATA_PATH:-$legacy_app_support_dir}"
+if [ ! -e "$app_support_dir" ] && [ -d "$legacy_app_support_dir" ]; then
+	app_support_dir="$legacy_app_support_dir"
+fi
+configs_dir="$app_support_dir/Configs"
 /bin/mkdir -p "$configs_dir"
 selected_config="$configs_dir/$config_name"
 partial_config="$selected_config.saving.$$"

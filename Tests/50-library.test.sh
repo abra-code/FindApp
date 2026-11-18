@@ -114,11 +114,12 @@ check "/usr/bin/find is present"   "yes" "$([ -x /usr/bin/find ] && echo yes || 
 section "an untouched window searches the location and prints"
 reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
-check "the whole command" "/usr/bin/find -x '$ROOT' -print" "$(find_command)"
+check "the whole command" "$(find_head "$ROOT") -print" "$(find_command)"
 check "and find accepts it"  "0" "$(find_run_built_command)"
 check "and it walks the whole tree" "8" \
     "$(find_run_built_command_output | /usr/bin/wc -l | /usr/bin/tr -d ' ')"
 
+if [ "$find_flavor" = "bsd" ]; then
 section "alphabetical order is a flag before the location, not after"
 reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
@@ -143,6 +144,15 @@ omc_control "$ALPHABETICAL_ID" 1
 check "the old 1 spelling is still honored" "yes" "$(find_has_token -s)"
 omc_control "$ALPHABETICAL_ID" 0
 check "and the old 0 spelling too"           "no" "$(find_has_token -s)"
+else
+section "GNU find has no sorted walk: alphabetical order adds nothing"
+# The switch is hidden on Linux, but a config saved on a Mac may still carry it on.
+reset_controls_to_app_defaults
+omc_control "$LOCATION_ID" "$ROOT"
+omc_control "$ALPHABETICAL_ID" true
+check "no -s" "no" "$(find_has_token -s)"
+check "and find accepts the command" "0" "$(find_run_built_command)"
+fi
 
 section "staying on one volume is a flag before the location, and is the default"
 # Issue #3: a search of /System/Volumes/Data descended into every external disk
@@ -151,15 +161,22 @@ section "staying on one volume is a flag before the location, and is the default
 # It is on out of the box because a search of a folder almost never means "and
 # whatever happens to be mounted underneath it" - find's own default is the
 # surprising one here.
+# GNU find takes its -xdev after the location instead.
 reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
-check "on out of the box"    "yes" "$(find_has_token -x)"
-check "the -x comes first"   "-x" "$(find_token_at 2)"
-check "the location follows" "'$ROOT'" "$(find_token_at 3)"
+check "on out of the box"    "yes" "$(find_has_token "$(volume_token)")"
+if [ "$find_flavor" = "bsd" ]; then
+    check "the -x comes first"   "-x" "$(find_token_at 2)"
+    check "the location follows" "'$ROOT'" "$(find_token_at 3)"
+else
+    check "the location comes first" "'$ROOT'" "$(find_token_at 2)"
+    check "then -xdev"               "-xdev" "$(find_token_at 3)"
+fi
 check "find accepts it"       "0" "$(find_run_built_command)"
 check "and it still walks the whole tree" "8" \
     "$(find_run_built_command_output | /usr/bin/wc -l | /usr/bin/tr -d ' ')"
 
+if [ "$find_flavor" = "bsd" ]; then
 section "and it sorts after -s when both are on, which is the order find wants"
 reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
@@ -167,17 +184,20 @@ omc_control "$ALPHABETICAL_ID" true
 omc_control "$STAY_ON_VOLUME_ID" true
 check "the whole command" "/usr/bin/find -s -x '$ROOT' -print" "$(find_command)"
 check "find accepts both"  "0" "$(find_run_built_command)"
+fi
 
 section "the volume switch honors both Toggle spellings, as the others do"
 reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$STAY_ON_VOLUME_ID" false
-check "false really means off" "no" "$(find_has_token -x)"
+check "false really means off" "no" "$(find_has_token "$(volume_token)")"
 omc_control "$STAY_ON_VOLUME_ID" 1
-check "the old 1 spelling is honored" "yes" "$(find_has_token -x)"
+check "the old 1 spelling is honored" "yes" "$(find_has_token "$(volume_token)")"
 omc_control "$STAY_ON_VOLUME_ID" 0
-check "and the old 0 spelling too"     "no" "$(find_has_token -x)"
+check "and the old 0 spelling too"     "no" "$(find_has_token "$(volume_token)")"
 
+# A scratch volume needs hdiutil, which Linux does not have (a loop mount there needs root)
+if [ "$find_flavor" = "bsd" ]; then
 section "-x really keeps the search off another mounted volume"
 # The reported bug is behavioral, not textual, and every check above would pass
 # just as well against a build that emitted -x somewhere find quietly ignores.
@@ -218,22 +238,23 @@ fi
 xdev_unmount
 check "the scratch volume was detached and its mount point removed" "no" \
     "$([ -e "$XDEV_ROOT" ] && echo yes || echo no)"
+fi
 
 section "the name pattern picks its primary from the kind, case and regex switches"
 reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$PATTERN_ID" '*.txt'
-check "name, case-insensitive"  "/usr/bin/find -x '$ROOT' -iname '*.txt' -print" "$(find_command)"
+check "name, case-insensitive"  "$(find_head "$ROOT") -iname '*.txt' -print" "$(find_command)"
 omc_control "$CASE_SENSITIVE_ID" true
-check "name, case-sensitive"    "/usr/bin/find -x '$ROOT' -name '*.txt' -print"  "$(find_command)"
+check "name, case-sensitive"    "$(find_head "$ROOT") -name '*.txt' -print"  "$(find_command)"
 omc_control "$CASE_SENSITIVE_ID" false
 omc_control "$PATTERN_KIND_ID" -ipath
-check "full path, case-insensitive" "/usr/bin/find -x '$ROOT' -ipath '*.txt' -print" "$(find_command)"
+check "full path, case-insensitive" "$(find_head "$ROOT") -ipath '*.txt' -print" "$(find_command)"
 omc_control "$USE_REGEX_ID" true
-check "full path as a regex adds -E" "/usr/bin/find -x -E '$ROOT' -iregex '*.txt' -print" \
+check "full path as a regex adds -E" "$(find_head "$ROOT" regex) -iregex '*.txt' -print" \
     "$(find_command)"
 omc_control "$CASE_SENSITIVE_ID" true
-check "and case-sensitive regex"     "/usr/bin/find -x -E '$ROOT' -regex '*.txt' -print" \
+check "and case-sensitive regex"     "$(find_head "$ROOT" regex) -regex '*.txt' -print" \
     "$(find_command)"
 
 section "-E is the one option -x has to sit beside, so run that combination for real"
@@ -250,10 +271,12 @@ check "find accepts -x alongside -E" "0" "$(find_run_built_command)"
 # sub/empty.txt - the whole path is matched, not just the last component.
 check "and the regex really matched" "4" \
     "$(find_run_built_command_output | /usr/bin/wc -l | /usr/bin/tr -d ' ')"
+if [ "$find_flavor" = "bsd" ]; then
 omc_control "$ALPHABETICAL_ID" true
 check "and alongside both -s and -E"  "0" "$(find_run_built_command)"
 check "in that order"  "/usr/bin/find -s -x -E '$ROOT' -iregex '.*\.txt' -print" \
     "$(find_command)"
+fi
 
 section "no pattern means no primary at all, not an empty one"
 reset_controls_to_app_defaults
@@ -279,9 +302,9 @@ section "the file type picker maps to -type, and its negatives to -not -type"
 reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$FILE_TYPE_ID" f
-check "regular files"       "/usr/bin/find -x '$ROOT' -type f -print" "$(find_command)"
+check "regular files"       "$(find_head "$ROOT") -type f -print" "$(find_command)"
 omc_control "$FILE_TYPE_ID" '!d'
-check "not directories" "/usr/bin/find -x '$ROOT' -not -type d -print" "$(find_command)"
+check "not directories" "$(find_head "$ROOT") -not -type d -print" "$(find_command)"
 check "and find accepts the negated form" "0" "$(find_run_built_command)"
 omc_control "$FILE_TYPE_ID" d
 check "directories are found"  "3" \
@@ -297,7 +320,7 @@ omc_control "$EMPTINESS_ID" "$NO_CHOICE_TAG"
 omc_control "$PERMISSIONS_COMPARE_ID" "$NO_CHOICE_TAG"
 omc_control "$OUTPUT_KIND_ID" "$NO_CHOICE_TAG"
 omc_control "$OUTPUT_TARGET_ID" "/tmp/out.txt"
-check "the sentinel adds nothing anywhere" "/usr/bin/find -x '$ROOT' -print" "$(find_command)"
+check "the sentinel adds nothing anywhere" "$(find_head "$ROOT") -print" "$(find_command)"
 # Positive controls: each of those pickers does produce a clause when really chosen.
 omc_control "$FILE_TYPE_ID" f
 check "a real file type does"   "yes" "$(find_has_token -type)"
@@ -310,12 +333,12 @@ omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$SIZE_COMPARE_ID" +
 omc_control "$SIZE_NUMBER_ID" 1000
 omc_control "$SIZE_UNIT_ID" M
-check "greater than"  "/usr/bin/find -x '$ROOT' -size '+1000M' -print" "$(find_command)"
+check "greater than"  "$(find_head "$ROOT") -size '+1000M' -print" "$(find_command)"
 omc_control "$SIZE_COMPARE_ID" -
-check "less than"     "/usr/bin/find -x '$ROOT' -size '-1000M' -print" "$(find_command)"
+check "less than"     "$(find_head "$ROOT") -size '-1000M' -print" "$(find_command)"
 # find spells "exactly" as a bare number, so the = comparison contributes nothing.
 omc_control "$SIZE_COMPARE_ID" =
-check "exactly"       "/usr/bin/find -x '$ROOT' -size '1000M' -print"  "$(find_command)"
+check "exactly"       "$(find_head "$ROOT") -size '1000M' -print"  "$(find_command)"
 check "and find accepts it" "0" "$(find_run_built_command)"
 
 section "a size comparison with no number is not a size clause"
@@ -352,15 +375,15 @@ omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$PERMISSIONS_COMPARE_ID" -
 omc_control "$PERM_USER_READ_ID" true
 omc_control "$PERM_USER_WRITE_ID" true
-check "user read and write"  "/usr/bin/find -x '$ROOT' -perm '-u=rw' -print" "$(find_command)"
+check "user read and write"  "$(find_head "$ROOT") -perm '-u=rw' -print" "$(find_command)"
 omc_control "$PERM_GROUP_READ_ID" true
-check "a second class is comma separated" "/usr/bin/find -x '$ROOT' -perm '-u=rw,g=r' -print" \
+check "a second class is comma separated" "$(find_head "$ROOT") -perm '-u=rw,g=r' -print" \
     "$(find_command)"
 omc_control "$PERM_OTHER_EXEC_ID" true
-check "and a third"  "/usr/bin/find -x '$ROOT' -perm '-u=rw,g=r,o=x' -print" "$(find_command)"
+check "and a third"  "$(find_head "$ROOT") -perm '-u=rw,g=r,o=x' -print" "$(find_command)"
 # find spells an exact match as a bare mode, so the = comparison contributes nothing.
 omc_control "$PERMISSIONS_COMPARE_ID" =
-check "exact bit match drops the operator" "/usr/bin/find -x '$ROOT' -perm 'u=rw,g=r,o=x' -print" \
+check "exact bit match drops the operator" "$(find_head "$ROOT") -perm 'u=rw,g=r,o=x' -print" \
     "$(find_command)"
 
 section "a permissions comparison with no box ticked is not a -perm clause"
@@ -386,35 +409,81 @@ reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$ATIME_CHOICE_ID" -
 omc_control "$ATIME_NUMBER_ID" 5
-check "last access is -atime"        "/usr/bin/find -x '$ROOT' -atime '-5h' -print" "$(find_command)"
+# BSD find takes the unit as typed; GNU find counts -Xtime in days and -Xmin in minutes, and
+# has no creation time (find.library.sh, time_test)
+if [ "$find_flavor" = "bsd" ]; then
+    expected_atime="-atime '-5h'"; expected_btime=" -Btime '+2d'"; expected_mtime="-mtime '-1w'"; expected_ctime="-ctime '-30m'"
+    hour_token="-mtime"
+else
+    expected_atime="-amin '-300'"; expected_btime=""; expected_mtime="-mtime '-7'"; expected_ctime="-cmin '-30'"
+    hour_token="-mmin"
+fi
+check "last access is -atime"        "$(find_head "$ROOT") $expected_atime -print" "$(find_command)"
 reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$BTIME_CHOICE_ID" +
 omc_control "$BTIME_NUMBER_ID" 2
 omc_control "$BTIME_UNIT_ID" d
-check "creation time is -Btime"      "/usr/bin/find -x '$ROOT' -Btime '+2d' -print" "$(find_command)"
+check "creation time is -Btime"      "$(find_head "$ROOT")$expected_btime -print" "$(find_command)"
 reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$MTIME_CHOICE_ID" -
 omc_control "$MTIME_NUMBER_ID" 1
 omc_control "$MTIME_UNIT_ID" w
-check "modification time is -mtime"  "/usr/bin/find -x '$ROOT' -mtime '-1w' -print" "$(find_command)"
+check "modification time is -mtime"  "$(find_head "$ROOT") $expected_mtime -print" "$(find_command)"
 reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$CTIME_CHOICE_ID" -
 omc_control "$CTIME_NUMBER_ID" 30
 omc_control "$CTIME_UNIT_ID" m
-check "last status change is -ctime"  "/usr/bin/find -x '$ROOT' -ctime '-30m' -print" "$(find_command)"
+check "last status change is -ctime"  "$(find_head "$ROOT") $expected_ctime -print" "$(find_command)"
 check "and find accepts it"       "0" "$(find_run_built_command)"
 
 section "a time row with no number is not a time clause"
+# The row's unit is hours by default: -mtime on BSD find, -mmin on GNU find
 reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$MTIME_CHOICE_ID" -
 omc_control "$MTIME_NUMBER_ID" ""
-check "no -mtime" "no" "$(find_has_token -mtime)"
+check "no $hour_token" "no" "$(find_has_token "$hour_token")"
 omc_control "$MTIME_NUMBER_ID" 1
-check "and with a number there is one" "yes" "$(find_has_token -mtime)"
+check "and with a number there is one" "yes" "$(find_has_token "$hour_token")"
+
+if [ "$find_flavor" = "gnu" ]; then
+section "GNU find: the units it lacks become ones it has"
+reset_controls_to_app_defaults
+omc_control "$LOCATION_ID" "$ROOT"
+omc_control "$MTIME_CHOICE_ID" -
+omc_control "$MTIME_NUMBER_ID" 90
+omc_control "$MTIME_UNIT_ID" s
+check "seconds become whole minutes, rounded up" "$(find_head "$ROOT") -mmin '-2' -print" "$(find_command)"
+# Shell arithmetic reads 010 as octal 8, and fails on 08
+omc_control "$MTIME_NUMBER_ID" 010
+omc_control "$MTIME_UNIT_ID" w
+check "a leading zero is still decimal" "$(find_head "$ROOT") -mtime '-70' -print" "$(find_command)"
+# GNU find would take a bare 1.5 as days, whatever the unit: the unit stays, so find refuses it
+omc_control "$MTIME_NUMBER_ID" 1.5
+omc_control "$MTIME_UNIT_ID" h
+check "a fraction keeps its unit" "$(find_head "$ROOT") -mtime '-1.5h' -print" "$(find_command)"
+check "which find refuses" "yes" "$([ "$(find_run_built_command)" != 0 ] && echo yes || echo no)"
+reset_controls_to_app_defaults
+omc_control "$LOCATION_ID" "$ROOT"
+omc_control "$SIZE_COMPARE_ID" +
+omc_control "$SIZE_NUMBER_ID" 2
+omc_control "$SIZE_UNIT_ID" T
+check "terabytes become gigabytes" "$(find_head "$ROOT") -size '+2048G' -print" "$(find_command)"
+omc_control "$SIZE_UNIT_ID" P
+check "and petabytes too" "$(find_head "$ROOT") -size '+2097152G' -print" "$(find_command)"
+check "which find accepts" "0" "$(find_run_built_command)"
+omc_control "$SIZE_NUMBER_ID" 08
+check "a leading zero is still decimal" "$(find_head "$ROOT") -size '+8388608G' -print" "$(find_command)"
+reset_controls_to_app_defaults
+omc_control "$LOCATION_ID" "$ROOT"
+omc_control "$PERMISSIONS_COMPARE_ID" +
+omc_control "$PERM_USER_READ_ID" true
+check "any of the bits is /mode, not BSD's +mode" "$(find_head "$ROOT") -perm '/u=r' -print" "$(find_command)"
+check "which find accepts too" "0" "$(find_run_built_command)"
+fi
 
 section "the recently modified files really are found"
 reset_controls_to_app_defaults
@@ -431,21 +500,31 @@ reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$DEPTH_MIN_ID" 1
 omc_control "$DEPTH_MAX_ID" 1
-check "both bounds"  "/usr/bin/find -x '$ROOT' -mindepth '1' -maxdepth '1' -print" "$(find_command)"
+check "both bounds"  "$(find_head "$ROOT") -mindepth '1' -maxdepth '1' -print" "$(find_command)"
 check "which is the top level only" "4" \
     "$(find_run_built_command_output | /usr/bin/wc -l | /usr/bin/tr -d ' ')"
 
+if [ "$find_flavor" = "bsd" ]; then
 section "extended attributes: the three fixed choices, then a named attribute"
 reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
-check "Ignore adds nothing"  "/usr/bin/find -x '$ROOT' -print" "$(find_command)"
+check "Ignore adds nothing"  "$(find_head "$ROOT") -print" "$(find_command)"
 omc_control "$XATTR_ID" Any
-check "Any is -xattr"        "/usr/bin/find -x '$ROOT' -xattr -print" "$(find_command)"
+check "Any is -xattr"        "$(find_head "$ROOT") -xattr -print" "$(find_command)"
 omc_control "$XATTR_ID" None
-check "None is negated"      "/usr/bin/find -x '$ROOT' -not -xattr -print" "$(find_command)"
+check "None is negated"      "$(find_head "$ROOT") -not -xattr -print" "$(find_command)"
 omc_control "$XATTR_ID" com.apple.FinderInfo
-check "a name is -xattrname" "/usr/bin/find -x '$ROOT' -xattrname 'com.apple.FinderInfo' -print" \
+check "a name is -xattrname" "$(find_head "$ROOT") -xattrname 'com.apple.FinderInfo' -print" \
     "$(find_command)"
+else
+section "GNU find has no extended attribute tests: a saved choice adds nothing"
+reset_controls_to_app_defaults
+omc_control "$LOCATION_ID" "$ROOT"
+omc_control "$XATTR_ID" Any
+check "Any adds nothing" "$(find_head "$ROOT") -print" "$(find_command)"
+omc_control "$XATTR_ID" com.apple.FinderInfo
+check "nor does a name"  "$(find_head "$ROOT") -print" "$(find_command)"
+fi
 
 # ---------------------------------------------------------------------------
 # Content search
@@ -511,7 +590,7 @@ section "with no content pattern the command carries no content test at all"
 arm_content
 check "no -exec"  "no" "$(find_has_token -exec)"
 check "no grep"   "no" "$(find_has_token /usr/bin/grep)"
-check "the command is untouched" "/usr/bin/find -x '$CROOT' -print" "$(find_command)"
+check "the command is untouched" "$(find_head "$CROOT") -print" "$(find_command)"
 
 section "a content pattern becomes an -exec condition, placed after every other test"
 # -exec is find's own idiom for a test: the command's exit status is the result, so
@@ -519,7 +598,7 @@ section "a content pattern becomes an -exec condition, placed after every other 
 arm_content
 omc_control "$CONTENT_ID" "needle"
 check "the whole command" \
-    "/usr/bin/find -x '$CROOT' -type f -exec /usr/bin/grep -q -i -F -I -e 'needle' {} ';' -print" \
+    "$(find_head "$CROOT") -type f -exec /usr/bin/grep -q -i -F -I -e 'needle' {} ';' -print" \
     "$(find_command)"
 check "find accepts it" "0" "$(find_run_built_command)"
 
@@ -616,7 +695,7 @@ check "the field really did arrive non-empty" "yes" \
     "$([ -n "$OMC_ACTIONUI_VIEW_701_VALUE" ] && echo yes || echo no)"
 check "no content test" "no" "$(find_has_token /usr/bin/grep)"
 check "and no -print to go with it" "no" "$(find_has_token -print)"
-check "which is the bare search" "/usr/bin/find -x '$CROOT'" "$(find_command)"
+check "which is the bare search" "$(find_head "$CROOT")" "$(find_command)"
 
 section "the content test never runs grep on something that cannot be read"
 # grep blocks in read() on a FIFO and never returns, and macOS really does put them
@@ -634,7 +713,7 @@ omc_control "$CONTENT_ID" "needle"
 # the natural simplification someone reaches for to remove the -type d contradiction
 # the next section pins, so the check guarding against it has to tell the two apart.
 check "-type f guards the grep" \
-    "/usr/bin/find -x '$CROOT' -type f -exec /usr/bin/grep -q -i -F -I -e 'needle' {} ';' -print" \
+    "$(find_head "$CROOT") -type f -exec /usr/bin/grep -q -i -F -I -e 'needle' {} ';' -print" \
     "$(find_command)"
 check "and the search completes rather than hanging" "aaa.txt ccc.txt sub/nested.txt" \
     "$(content_hits_bounded 20)"
@@ -669,7 +748,7 @@ check "nor for symbolic links" "" "$(content_hits)"
 # And the picker's own "Regular files" leaves no duplicate token behind.
 omc_control "$FILE_TYPE_ID" f
 check "while asking for files emits -type f once" \
-    "/usr/bin/find -x '$CROOT' -type f -exec /usr/bin/grep -q -i -F -I -e 'needle' {} ';' -print" \
+    "$(find_head "$CROOT") -type f -exec /usr/bin/grep -q -i -F -I -e 'needle' {} ';' -print" \
     "$(find_command)"
 
 section "a content search still prints when the action slot emits nothing"
@@ -699,7 +778,7 @@ arm_content
 omc_control "$CONTENT_ID" "needle"
 omc_control "$ACTION_KIND_ID" -print0
 check "with -print0" \
-    "/usr/bin/find -x '$CROOT' -type f -exec /usr/bin/grep -q -i -F -I -e 'needle' {} ';' -print0" \
+    "$(find_head "$CROOT") -type f -exec /usr/bin/grep -q -i -F -I -e 'needle' {} ';' -print0" \
     "$(find_command)"
 check "which find accepts" "0" "$(find_run_built_command)"
 
@@ -709,7 +788,7 @@ omc_control "$ACTION_KIND_ID" -exec
 omc_control "$ACTION_TOOL_ID" "/bin/echo {}"
 omc_control "$ALSO_PRINT_ID" false
 check "beside a second -exec whose tool also uses {}" \
-    "/usr/bin/find -x '$CROOT' -type f -exec /usr/bin/grep -q -i -F -I -e 'needle' {} ';' -exec /bin/echo {} ';'" \
+    "$(find_head "$CROOT") -type f -exec /usr/bin/grep -q -i -F -I -e 'needle' {} ';' -exec /bin/echo {} ';'" \
     "$(find_command)"
 check "and both {} resolve independently" "aaa.txt ccc.txt sub/nested.txt" "$(content_hits)"
 
@@ -717,7 +796,7 @@ arm_content
 omc_control "$CONTENT_ID" "needle"
 omc_control "$CONTENT_CASE_SENSITIVE_ID" true
 check "and case-sensitive drops only the -i" \
-    "/usr/bin/find -x '$CROOT' -type f -exec /usr/bin/grep -q -F -I -e 'needle' {} ';' -print" \
+    "$(find_head "$CROOT") -type f -exec /usr/bin/grep -q -F -I -e 'needle' {} ';' -print" \
     "$(find_command)"
 
 arm_content
@@ -725,7 +804,7 @@ omc_control "$CONTENT_ID" "needle"
 omc_control "$OUTPUT_KIND_ID" "|"
 omc_control "$OUTPUT_TARGET_ID" "/usr/bin/wc -l"
 check "and the output pipe still hangs off the end" \
-    "/usr/bin/find -x '$CROOT' -type f -exec /usr/bin/grep -q -i -F -I -e 'needle' {} ';' -print | /usr/bin/wc -l" \
+    "$(find_head "$CROOT") -type f -exec /usr/bin/grep -q -i -F -I -e 'needle' {} ';' -print | /usr/bin/wc -l" \
     "$(find_command)"
 check "which counts the matches" "3" \
     "$(find_run_built_command_output | /usr/bin/tr -d ' ')"
@@ -738,7 +817,7 @@ omc_control "$CONTENT_ID" "needle"
 omc_control "$ACTION_KIND_ID" -delete
 omc_control "$ALSO_PRINT_ID" false
 check "the action still follows the test" \
-    "/usr/bin/find -x '$CROOT' -type f -exec /usr/bin/grep -q -i -F -I -e 'needle' {} ';' -delete" \
+    "$(find_head "$CROOT") -type f -exec /usr/bin/grep -q -i -F -I -e 'needle' {} ';' -delete" \
     "$(find_command)"
 find_run_built_command >/dev/null
 check "only the matching files were deleted" "bbb.txt ddd.txt eee.txt fff.txt ggg.bin" \
@@ -777,13 +856,13 @@ section "the action picker chooses the primary, and -exec carries its tool"
 reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$ACTION_KIND_ID" -ls
-check "list with ls"  "/usr/bin/find -x '$ROOT' -print -ls" "$(find_command)"
+check "list with ls"  "$(find_head "$ROOT") -print -ls" "$(find_command)"
 omc_control "$ACTION_KIND_ID" -print0
-check "print0 does not also print" "/usr/bin/find -x '$ROOT' -print0" "$(find_command)"
+check "print0 does not also print" "$(find_head "$ROOT") -print0" "$(find_command)"
 check "and no separate -print was added" "no" "$(find_has_token -print)"
 omc_control "$ACTION_KIND_ID" -exec
 omc_control "$ACTION_TOOL_ID" "/bin/echo {}"
-check "exec gets its terminator" "/usr/bin/find -x '$ROOT' -print -exec /bin/echo {} ';'" \
+check "exec gets its terminator" "$(find_head "$ROOT") -print -exec /bin/echo {} ';'" \
     "$(find_command)"
 
 section "Also print is what adds the extra -print, and only where it can"
@@ -791,9 +870,9 @@ reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$ACTION_KIND_ID" -ls
 omc_control "$ALSO_PRINT_ID" false
-check "unchecked, ls alone" "/usr/bin/find -x '$ROOT' -ls" "$(find_command)"
+check "unchecked, ls alone" "$(find_head "$ROOT") -ls" "$(find_command)"
 omc_control "$ALSO_PRINT_ID" true
-check "checked, print then ls" "/usr/bin/find -x '$ROOT' -print -ls" "$(find_command)"
+check "checked, print then ls" "$(find_head "$ROOT") -print -ls" "$(find_command)"
 
 section "-exec with no tool named contributes nothing"
 reset_controls_to_app_defaults
@@ -820,17 +899,17 @@ reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$OUTPUT_KIND_ID" "|"
 omc_control "$OUTPUT_TARGET_ID" "/usr/bin/wc -l"
-check "pipe to"  "/usr/bin/find -x '$ROOT' -print | /usr/bin/wc -l" "$(find_command)"
+check "pipe to"  "$(find_head "$ROOT") -print | /usr/bin/wc -l" "$(find_command)"
 omc_control "$OUTPUT_KIND_ID" ">"
 omc_control "$OUTPUT_TARGET_ID" "$OMCTEST_WORK/out.txt"
-check "save to quotes the path" "/usr/bin/find -x '$ROOT' -print > '$OMCTEST_WORK/out.txt'" \
+check "save to quotes the path" "$(find_head "$ROOT") -print > '$OMCTEST_WORK/out.txt'" \
     "$(find_command)"
 check "and the file really gets written" "0" "$(find_run_built_command)"
 check "with every path in it" "8" \
     "$(/usr/bin/wc -l < "$OMCTEST_WORK/out.txt" | /usr/bin/tr -d ' ')"
 omc_control "$OUTPUT_KIND_ID" "?"
 omc_control "$OUTPUT_TARGET_ID" "| /usr/bin/wc -l"
-check "custom is appended verbatim" "/usr/bin/find -x '$ROOT' -print | /usr/bin/wc -l" \
+check "custom is appended verbatim" "$(find_head "$ROOT") -print | /usr/bin/wc -l" \
     "$(find_command)"
 
 section "an output target with no kind chosen is ignored"
@@ -838,7 +917,7 @@ reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$OUTPUT_KIND_ID" "$NO_CHOICE_TAG"
 omc_control "$OUTPUT_TARGET_ID" "/usr/bin/wc -l"
-check "the target is not appended" "/usr/bin/find -x '$ROOT' -print" "$(find_command)"
+check "the target is not appended" "$(find_head "$ROOT") -print" "$(find_command)"
 
 section "a value carrying shell metacharacters is quoted, not interpolated"
 # find.run.sh evals the command it builds, and control 1 now receives paths from
@@ -848,7 +927,7 @@ reset_controls_to_app_defaults
 /bin/mkdir -p "$OMCTEST_WORK/Bob's Stuff"
 omc_control "$LOCATION_ID" "$OMCTEST_WORK/Bob's Stuff"
 check "an apostrophe is escaped in place" \
-    "/usr/bin/find -x '$OMCTEST_WORK/Bob'\\''s Stuff' -print" "$(find_command)"
+    "$(find_head "$OMCTEST_WORK/Bob'\\''s Stuff") -print" "$(find_command)"
 check "and find still accepts the command" "0" "$(find_run_built_command)"
 check "and searches the folder that was named" "$OMCTEST_WORK/Bob's Stuff" \
     "$(find_run_built_command_output)"
@@ -948,11 +1027,11 @@ reset_controls_to_app_defaults
 omc_control "$LOCATION_ID" "$ROOT"
 omc_control "$FILE_TYPE_ID" '!f'
 check "a real negated file type still works" \
-    "/usr/bin/find -x '$ROOT' -not -type f -print" "$(find_command)"
+    "$(find_head "$ROOT") -not -type f -print" "$(find_command)"
 omc_control "$FILE_TYPE_ID" "$NO_CHOICE_TAG"
 omc_control "$EMPTINESS_ID" '-not -empty'
 check "and a two-word emptiness test still works" \
-    "/usr/bin/find -x '$ROOT' -not -empty -print" "$(find_command)"
+    "$(find_head "$ROOT") -not -empty -print" "$(find_command)"
 
 section "everything at once still produces a command find accepts"
 reset_controls_to_app_defaults
@@ -968,9 +1047,14 @@ omc_control "$MTIME_CHOICE_ID" -
 omc_control "$MTIME_NUMBER_ID" 1
 omc_control "$MTIME_UNIT_ID" w
 omc_control "$DEPTH_MAX_ID" 2
-check "the whole command" \
-    "/usr/bin/find -s -x '$ROOT' -iname '*.txt' -type f -size '+1c' -mtime '-1w' -maxdepth '2' -print" \
-    "$(find_command)"
+# GNU find: no -s, -xdev and the depth after the location (a global option after a test draws a
+# warning), and the week in days
+if [ "$find_flavor" = "bsd" ]; then
+    expected_all="/usr/bin/find -s -x '$ROOT' -iname '*.txt' -type f -size '+1c' -mtime '-1w' -maxdepth '2' -print"
+else
+    expected_all="/usr/bin/find '$ROOT' -xdev -maxdepth '2' -iname '*.txt' -type f -size '+1c' -mtime '-7' -print"
+fi
+check "the whole command" "$expected_all" "$(find_command)"
 check "find accepts it" "0" "$(find_run_built_command)"
 check "and it finds the non-empty text files at depth 2" "2" \
     "$(find_run_built_command_output | /usr/bin/wc -l | /usr/bin/tr -d ' ')"

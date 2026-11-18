@@ -184,7 +184,7 @@
                                 }
                             },
                             {
-                                "type": "Toggle",
+                                "type:apple": "Toggle",
                                 "id": 111,
                                 "properties": {
                                     "title": "Traverse file hierarchies in alphabetical order",
@@ -200,6 +200,7 @@
                                     "style": "checkbox",
                                     "isOn": true,
                                     "help": "Adds -x, which stops the search from descending into other mounted volumes.",
+                                    "help:linux": "Adds -xdev, which stops the search from descending into other mounted volumes.",
                                     "actionID": "find.update.output"
                                 }
                             },
@@ -407,10 +408,10 @@
                                 ]
                             },
                             {
-                                "type": "Divider"
+                                "type:apple": "Divider"
                             },
                             {
-                                "type": "HStack",
+                                "type:apple": "HStack",
                                 "properties": {
                                     "spacing": 6
                                 },
@@ -975,7 +976,7 @@
                                 ]
                             },
                             {
-                                "type": "HStack",
+                                "type:apple": "HStack",
                                 "properties": {
                                     "spacing": 6
                                 },

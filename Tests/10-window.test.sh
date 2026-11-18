@@ -45,14 +45,17 @@ omc_run find.init
 check_status "init exited cleanly" 0
 check "the size unit is the documented default" "M" "$(ui_value "$SIZE_UNIT_ID")"
 check "last access is measured in hours"        "h" "$(ui_value "$ATIME_UNIT_ID")"
-check "creation time too"                       "h" "$(ui_value "$BTIME_UNIT_ID")"
+# The creation time row and the extended attributes field are Apple-only ("type:apple"): on
+# Linux nothing writes to them
+if [ "$find_flavor" = "bsd" ]; then expected_btime_unit="h"; expected_xattr="Ignore"; else expected_btime_unit=""; expected_xattr=""; fi
+check "creation time too"                       "$expected_btime_unit" "$(ui_value "$BTIME_UNIT_ID")"
 check "modification time too"                   "h" "$(ui_value "$MTIME_UNIT_ID")"
 check "last status change too"                  "h" "$(ui_value "$CTIME_UNIT_ID")"
 check "the action starts on Print"         "-print" "$(ui_value "$ACTION_KIND_ID")"
 check "Also print starts checked"            "true" "$(ui_value "$ALSO_PRINT_ID")"
 check "the file type picker starts on the no-choice sentinel" "$NO_CHOICE_TAG" \
     "$(ui_value "$FILE_TYPE_ID")"
-check "the extended attributes field starts at Ignore" "Ignore" "$(ui_value "$XATTR_ID")"
+check "the extended attributes field starts at Ignore" "$expected_xattr" "$(ui_value "$XATTR_ID")"
 check "init handed off to the control refresh" "1" \
     "$(chain_asked find.update.all.controls)"
 
@@ -99,6 +102,7 @@ check "and what was inserted is valid JSON" "yes" "$(menu_is_valid_json "$LOCATI
 # The options went to the companion picker, never to the text field itself.
 check "the pattern field was left alone" "" "$(ui_prop "$PATTERN_ID" options)"
 
+if [ "$find_flavor" = "bsd" ]; then
 section "the extended attributes dropdown keeps its shipped list and adds recents"
 reset_window
 write_recents recent_extended_attributes "com.example.custom"
@@ -110,6 +114,13 @@ check "every shipped attribute plus the recent one is offered" "$(( _shipped + 1
     "$(menu_live_count "$XATTR_ID")"
 check "including a shipped one"        "yes" "$(menu_offers "$XATTR_ID" 'com.apple.FinderInfo')"
 check "and the recent one"             "yes" "$(menu_offers "$XATTR_ID" 'com.example.custom')"
+else
+section "Linux has no extended attributes dropdown, so nothing is put in it"
+reset_window
+write_recents recent_extended_attributes "com.example.custom"
+omc_run find.init
+check "no item was inserted" "0" "$(menu_live_count "$XATTR_ID")"
+fi
 
 section "a duplicate recent would make two options share a tag, so it is dropped"
 reset_window

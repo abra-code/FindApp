@@ -168,7 +168,7 @@ _expected="$(find_command)"
 check "the saved command really carries the content test" "yes" \
     "$(find_has_token /usr/bin/grep)"
 check "the command under test is not the trivial one" "yes" \
-    "$([ "$_expected" != "/usr/bin/find -x '/tmp' -print" ] && echo yes || echo no)"
+    "$([ "$_expected" != "$(find_head /tmp) -print" ] && echo yes || echo no)"
 omc_run find.save.config
 check_status "the save exited cleanly" 0
 

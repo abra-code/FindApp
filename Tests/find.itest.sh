@@ -16,6 +16,33 @@ FIND_BUTTON_ID=11
 check "the view ids imported from find.library.sh" "1 3 102 801" \
     "$LOCATION_ID $COMMAND_PREVIEW_ID $PATTERN_ID $ACTION_KIND_ID"
 
+# BSD find (macOS) or GNU find (Linux), as find.library.sh tells them apart: the start of the
+# command for <location> with "stay on one volume" on, -x before it or -xdev after it
+case "${OSTYPE:-}" in
+    darwin*) find_flavor=bsd ;;
+    *) find_flavor=gnu ;;
+esac
+find_head() { # <location>
+    if [ "$find_flavor" = "bsd" ]; then
+        printf "/usr/bin/find -x '%s'" "$1"
+    else
+        printf "/usr/bin/find '%s' -xdev" "$1"
+    fi
+}
+
+# Find's data folder in the test's home: the engine's OMC_APP_DATA_PATH (Command Workshop 6;
+# omcitest gives the applet the test's home), else the folder an older engine left Find to use
+find_data_dir() {
+    local candidate
+    for candidate in "$ITEST_HOME/Library/Application Support/Find" "$ITEST_HOME/.local/share/Find" \
+                     "$ITEST_HOME/Library/Application Support/com.abracode.Find"; do
+        if [ -d "$candidate" ]; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+}
+
 ROOT="$ITEST_WORK/tree"
 /bin/mkdir -p "$ROOT/sub"
 : > "$ROOT/one.omcitest-del"
@@ -36,7 +63,7 @@ itest_run Find > /dev/null
 itest_wait_idle
 window="$(itest_new_window "$before")"
 check "the main command opened the Find window" "yes" "$([ -n "$window" ] && printf yes || printf no)"
-check "with no recent location it starts in the user's folder" "/Users/$USER" "$(itest_value "$window" "$LOCATION_ID")"
+check "with no recent location it starts in the user's folder (its HOME, the test's)" "$ITEST_HOME" "$(itest_value "$window" "$LOCATION_ID")"
 check_contains "find.update.all.controls wrote the command preview" "/usr/bin/find" "$(itest_value "$window" "$COMMAND_PREVIEW_ID")"
 
 section "A folder handed over on the FIND_FOLDER_PATH pasteboard"
@@ -51,7 +78,7 @@ check "and the handoff was used up" "" "$(itest_pasteboard FIND_FOLDER_PATH)"
 
 section "A search prints, remembers its location and deletes nothing"
 edit "$window" "$PATTERN_ID" '*.omcitest-del'
-expected="/usr/bin/find -x '$ROOT' -iname '*.omcitest-del' -print"
+expected="$(find_head "$ROOT") -iname '*.omcitest-del' -print"
 preview="$(itest_value "$window" "$COMMAND_PREVIEW_ID")"
 check "the pattern's action updated the preview" "$expected" "$preview"
 # Pressed only for the test's own folder: a failed handoff would leave the search on /Users/$USER.
@@ -64,14 +91,14 @@ fi
 check "nothing was deleted" "3" "$(file_count)"
 check "no confirmation was asked for" "0" "$(alerts_count)"
 check "the location went to the front of the recents" "$ROOT" \
-    "$(/usr/bin/head -n 1 "$ITEST_HOME/Library/Application Support/com.abracode.Find/recent_locations" 2>/dev/null)"
+    "$(/usr/bin/head -n 1 "$(find_data_dir)/recent_locations" 2>/dev/null)"
 
 section "Delete asks first, and Cancel deletes nothing"
 itest_set_value "$window" "$ACTION_KIND_ID" "-delete"
 itest_click "$window" "$ACTION_KIND_ID" > /dev/null
 itest_wait_idle
 # "Also print" (ALSO_PRINT_ID) is on by default, so the delete prints what it removes.
-expected="/usr/bin/find -x '$ROOT' -iname '*.omcitest-del' -print -delete"
+expected="$(find_head "$ROOT") -iname '*.omcitest-del' -print -delete"
 preview="$(itest_value "$window" "$COMMAND_PREVIEW_ID")"
 check "the action's handler updated the preview" "$expected" "$preview"
 if [ "$preview" = "$expected" ]; then

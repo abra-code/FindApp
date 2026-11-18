@@ -13,7 +13,46 @@ alert="$OMC_OMC_SUPPORT_PATH/alert"
 
 window_uuid="$OMC_ACTIONUI_WINDOW_UUID"
 
-app_support_dir="$HOME/Library/Application Support/com.abracode.Find"
+# Which find this system has: BSD find on macOS, GNU find on Linux. A few options are spelled
+# differently or exist on one only (get_command_from_dialog_controls); the window hides the ones
+# GNU find lacks (alphabetical order, extended attributes, creation time) on Linux. Handlers run
+# under bash on both systems, which sets OSTYPE.
+case "${OSTYPE:-}" in
+	darwin*) find_flavor=bsd ;;
+	*) find_flavor=gnu ;;
+esac
+
+# The controls Find.json gives only for Apple platforms ("type:apple"): alphabetical order,
+# extended attributes (and its dropdown) and the creation time row. On Linux the window has no
+# such views, so nothing writes to them there.
+platform_absent_ids=""
+if [ "$find_flavor" = "gnu" ]; then
+	platform_absent_ids="111 202 1202 521 522 523"
+fi
+control_is_here() # <view id>
+{
+	case " $platform_absent_ids " in
+		*" $1 "*) return 1 ;;
+	esac
+	return 0
+}
+
+# Find's per-user data (recent items, saved configs): the folder the engine names for the applet,
+# OMC_APP_DATA_PATH (Command Workshop 6: ~/Library/Application Support/Find on macOS,
+# $XDG_DATA_HOME/Find on Linux). An older engine sets none, and then it is the folder Find always
+# used. That folder is moved to the new one once, while the new one does not exist yet, so a
+# user's recents and configs come along.
+legacy_app_support_dir="$HOME/Library/Application Support/com.abracode.Find"
+app_support_dir="${OMC_APP_DATA_PATH:-$legacy_app_support_dir}"
+if [ "$app_support_dir" != "$legacy_app_support_dir" ] && [ ! -e "$app_support_dir" ] && [ -d "$legacy_app_support_dir" ]; then
+	/bin/mkdir -p "$(/usr/bin/dirname "$app_support_dir")"
+	/bin/mv "$legacy_app_support_dir" "$app_support_dir"
+fi
+# A move that failed leaves the data where it was: use it there, rather than start an empty
+# folder that would block the move for good (find.save.config.sh follows the same rule)
+if [ ! -e "$app_support_dir" ] && [ -d "$legacy_app_support_dir" ]; then
+	app_support_dir="$legacy_app_support_dir"
+fi
 configs_dir="$app_support_dir/Configs"
 defaults_path="$OMC_APP_BUNDLE_PATH/Contents/Resources/defaults.tsv"
 extended_attributes_path="$OMC_APP_BUNDLE_PATH/Contents/Resources/extended_attributes.txt"
@@ -189,6 +228,58 @@ reject_unknown_picker_tags()
 # After normalize_actionui_controls, so the "none" sentinel has already become "".
 reject_unknown_picker_tags
 
+# <text> as a whole number that shell arithmetic can scale (GNU find's units, time_test and the
+# size), or nothing when it is not one: not all digits, or more than 12 of them, where scaling a
+# petabyte count to gigabytes would wrap around. Leading zeros are dropped, because arithmetic
+# reads 010 as octal 8 and fails on 08.
+whole_number() # <text>
+{
+	case "$1" in
+		''|*[!0-9]*) return 0 ;;
+	esac
+	local digits="${1#"${1%%[!0]*}"}"
+	digits="${digits:-0}"
+	if [ "${#digits}" -le 12 ]; then
+		printf '%s' "$digits"
+	fi
+}
+
+# One time row as find takes it, with its leading space, or nothing when the row is not set (no
+# comparison or no number): <kind> is a (last access), B (creation), m (modification) or c
+# (status change). BSD find: -<kind>time <comparison><number><unit>, as typed. GNU find counts
+# -<kind>time in whole days and has -<kind>min for minutes: days and weeks become -<kind>time in
+# days, hours and minutes -<kind>min in minutes, and seconds -<kind>min in whole minutes rounded up
+# (GNU find measures nothing finer). It has no creation time: hidden on Linux, ignored there. A
+# number that is not a whole one is passed as typed, unit included, for find to refuse with its
+# own message: GNU find takes a fraction such as 1.5 on its own, as days or minutes whatever
+# the unit was.
+time_test() # <a|B|m|c> <comparison> <number> <unit>
+{
+	local kind="$1" comparison="$2" number="$3" unit="$4"
+	if [ -z "$comparison" ] || [ -z "$number" ]; then
+		return 0
+	fi
+	if [ "$find_flavor" = "bsd" ]; then
+		printf ' -%stime %s' "$kind" "$(shell_quote "$comparison$number$unit")"
+		return 0
+	fi
+	if [ "$kind" = "B" ]; then
+		return 0
+	fi
+	local whole="$(whole_number "$number")"
+	if [ -z "$whole" ]; then
+		printf ' -%stime %s' "$kind" "$(shell_quote "$comparison$number$unit")"
+		return 0
+	fi
+	case "$unit" in
+		w) printf ' -%stime %s' "$kind" "$(shell_quote "$comparison$((whole * 7))")" ;;
+		h) printf ' -%smin %s' "$kind" "$(shell_quote "$comparison$((whole * 60))")" ;;
+		m) printf ' -%smin %s' "$kind" "$(shell_quote "$comparison$whole")" ;;
+		s) printf ' -%smin %s' "$kind" "$(shell_quote "$comparison$(( (whole + 59) / 60 ))")" ;;
+		*) printf ' -%stime %s' "$kind" "$(shell_quote "$comparison$whole")" ;;
+	esac
+}
+
 get_command_from_dialog_controls()
 {
 	local output_command="/usr/bin/find"
@@ -196,18 +287,50 @@ get_command_from_dialog_controls()
 	#local config_name="$OMC_ACTIONUI_VIEW_2_VALUE"
 	#local output_command="$OMC_ACTIONUI_VIEW_3_VALUE"
 	
+	# GNU find has no sorted walk: the control is hidden on Linux, and a value a config saved
+	# on a Mac is ignored there.
 	local use_alphabetical_order="$OMC_ACTIONUI_VIEW_111_VALUE"
-	if [ "$use_alphabetical_order" = "1" ]; then
+	if [ "$find_flavor" = "bsd" ] && [ "$use_alphabetical_order" = "1" ]; then
 		output_command="$output_command -s"
 	fi
 
-	# -x is an option, not a primary, so it belongs before the path like -s does.
+	# BSD find's -x is an option, not a primary, so it belongs before the path like -s does.
 	# It stops the descent at any directory whose device number differs from the one
 	# it started on, which is what keeps a search of /System/Volumes/Data off the
-	# external disks mounted underneath it.
+	# external disks mounted underneath it. GNU find spells it -xdev and takes it after
+	# the path, ahead of the tests (a later one draws a warning), so it waits in
+	# gnu_options for the path to be written.
+	local gnu_options=""
 	local stay_on_volume="$OMC_ACTIONUI_VIEW_112_VALUE"
 	if [ "$stay_on_volume" = "1" ]; then
-		output_command="$output_command -x"
+		if [ "$find_flavor" = "bsd" ]; then
+			output_command="$output_command -x"
+		else
+			gnu_options="$gnu_options -xdev"
+		fi
+	fi
+
+	# -mindepth and -maxdepth. BSD find takes them among the tests, where they have always
+	# been written (after the time rows); GNU find warns about a global option that follows a
+	# test, so there they go after the location with -xdev.
+	# Trimmed because quoting made padding fatal where word splitting used to hide it:
+	# "-maxdepth '1 '" is an illegal value to find, where "-maxdepth 1 " split back to
+	# "1". A pasted number routinely carries a space.
+	local depth_options=""
+	local depth_min="$OMC_ACTIONUI_VIEW_611_VALUE"
+	depth_min="${depth_min#"${depth_min%%[![:space:]]*}"}"
+	depth_min="${depth_min%"${depth_min##*[![:space:]]}"}"
+	if [ -n "$depth_min" ]; then
+		depth_options="$depth_options -mindepth $(shell_quote "$depth_min")"
+	fi
+	local depth_max="$OMC_ACTIONUI_VIEW_612_VALUE"
+	depth_max="${depth_max#"${depth_max%%[![:space:]]*}"}"
+	depth_max="${depth_max%"${depth_max##*[![:space:]]}"}"
+	if [ -n "$depth_max" ]; then
+		depth_options="$depth_options -maxdepth $(shell_quote "$depth_max")"
+	fi
+	if [ "$find_flavor" = "gnu" ]; then
+		gnu_options="$gnu_options$depth_options"
 	fi
 
 	local pattern="$OMC_ACTIONUI_VIEW_102_VALUE"
@@ -233,13 +356,18 @@ get_command_from_dialog_controls()
 		fi
 
 		if [ "$pattern_regex" = 1 ]; then
-			#only extended regexes supported
-			output_command="$output_command -E"
+			# only extended regexes supported: BSD find's -E option before the path, GNU
+			# find's -regextype after it
+			if [ "$find_flavor" = "bsd" ]; then
+				output_command="$output_command -E"
+			else
+				gnu_options="$gnu_options -regextype posix-extended"
+			fi
 		fi
 
-		output_command="$output_command $(shell_quote "$start_dir") $pattern_choice $(shell_quote "$pattern")"
+		output_command="$output_command $(shell_quote "$start_dir")$gnu_options $pattern_choice $(shell_quote "$pattern")"
 	else
-		output_command="$output_command $(shell_quote "$start_dir")"
+		output_command="$output_command $(shell_quote "$start_dir")$gnu_options"
 	fi
 
 
@@ -256,6 +384,10 @@ get_command_from_dialog_controls()
 		
 	local primary_xattr=""
 	local extended_attributes="$OMC_ACTIONUI_VIEW_202_VALUE"
+	# GNU find has no extended attribute tests: hidden on Linux, a saved value ignored there
+	if [ "$find_flavor" = "gnu" ]; then
+		extended_attributes=""
+	fi
 	if [ "$extended_attributes" = "Ignore" ]; then
 		primary_xattr=""
 	elif [ "$extended_attributes" = "Any" ]; then
@@ -277,6 +409,17 @@ get_command_from_dialog_controls()
 			size_choice=""
 		fi
 		local size_scale="$OMC_ACTIONUI_VIEW_303_VALUE"
+		# GNU find's largest unit is G: terabytes and petabytes become gigabytes there (a number
+		# that is not a whole one is left as typed, for find to refuse with its own message)
+		if [ "$find_flavor" = "gnu" ]; then
+			local size_whole="$(whole_number "$size_number")"
+			if [ -n "$size_whole" ]; then
+				case "$size_scale" in
+					T) size_number=$((size_whole * 1024)); size_scale=G ;;
+					P) size_number=$((size_whole * 1048576)); size_scale=G ;;
+				esac
+			fi
+		fi
 		output_command="$output_command -size $(shell_quote "$size_choice$size_number$size_scale")"
 	fi
 
@@ -289,6 +432,10 @@ get_command_from_dialog_controls()
 	if [ -n "$permissions_choice" ]; then
 		if [ "$permissions_choice" = "=" ]; then
 			permissions_choice=""
+		fi
+		# "any of these bits": BSD find's +mode is GNU find's /mode (GNU dropped +mode)
+		if [ "$find_flavor" = "gnu" ] && [ "$permissions_choice" = "+" ]; then
+			permissions_choice="/"
 		fi
 		
 		perm_user=""
@@ -362,51 +509,17 @@ get_command_from_dialog_controls()
 		fi
 	fi
 
-	local time_access_choice="$OMC_ACTIONUI_VIEW_511_VALUE"
-	local time_access_number="$OMC_ACTIONUI_VIEW_512_VALUE"
-	if [ -n "$time_access_choice" ] && [ -n "$time_access_number" ]; then
-		local time_access_unit="$OMC_ACTIONUI_VIEW_513_VALUE"
-		output_command="$output_command -atime $(shell_quote "$time_access_choice$time_access_number$time_access_unit")"
-	fi
-	
-	local time_creation_choice="$OMC_ACTIONUI_VIEW_521_VALUE"
-	local time_creation_number="$OMC_ACTIONUI_VIEW_522_VALUE"
-	if [ -n "$time_creation_choice" ] && [ -n "$time_creation_number" ]; then
-		local time_creation_unit="$OMC_ACTIONUI_VIEW_523_VALUE"
-		output_command="$output_command -Btime $(shell_quote "$time_creation_choice$time_creation_number$time_creation_unit")"
+	output_command="$output_command$(time_test a "$OMC_ACTIONUI_VIEW_511_VALUE" "$OMC_ACTIONUI_VIEW_512_VALUE" "$OMC_ACTIONUI_VIEW_513_VALUE")"
+	output_command="$output_command$(time_test B "$OMC_ACTIONUI_VIEW_521_VALUE" "$OMC_ACTIONUI_VIEW_522_VALUE" "$OMC_ACTIONUI_VIEW_523_VALUE")"
+	output_command="$output_command$(time_test m "$OMC_ACTIONUI_VIEW_531_VALUE" "$OMC_ACTIONUI_VIEW_532_VALUE" "$OMC_ACTIONUI_VIEW_533_VALUE")"
+	output_command="$output_command$(time_test c "$OMC_ACTIONUI_VIEW_541_VALUE" "$OMC_ACTIONUI_VIEW_542_VALUE" "$OMC_ACTIONUI_VIEW_543_VALUE")"
+
+	# The depth options, made ahead (depth_options): here for BSD find, after the location
+	# for GNU find
+	if [ "$find_flavor" = "bsd" ]; then
+		output_command="$output_command$depth_options"
 	fi
 
-	local time_modification_choice="$OMC_ACTIONUI_VIEW_531_VALUE"
-	local time_modification_number="$OMC_ACTIONUI_VIEW_532_VALUE"
-	if [ -n "$time_modification_choice" ] && [ -n "$time_modification_number" ]; then
-		local time_modification_unit="$OMC_ACTIONUI_VIEW_533_VALUE"
-		output_command="$output_command -mtime $(shell_quote "$time_modification_choice$time_modification_number$time_modification_unit")"
-	fi
-
-	local time_status_choice="$OMC_ACTIONUI_VIEW_541_VALUE"
-	local time_status_number="$OMC_ACTIONUI_VIEW_542_VALUE"
-	if [ -n "$time_status_choice" ] && [ -n "$time_status_number" ]; then
-		local time_status_unit="$OMC_ACTIONUI_VIEW_543_VALUE"
-		output_command="$output_command -ctime $(shell_quote "$time_status_choice$time_status_number$time_status_unit")"
-	fi
-
-	# Trimmed because quoting made padding fatal where word splitting used to hide it:
-	# "-maxdepth '1 '" is an illegal value to find, where "-maxdepth 1 " split back to
-	# "1". A pasted number routinely carries a space.
-	local depth_min="$OMC_ACTIONUI_VIEW_611_VALUE"
-	depth_min="${depth_min#"${depth_min%%[![:space:]]*}"}"
-	depth_min="${depth_min%"${depth_min##*[![:space:]]}"}"
-	if [ -n "$depth_min" ]; then
-		output_command="$output_command -mindepth $(shell_quote "$depth_min")"
-	fi
-	
-	local depth_max="$OMC_ACTIONUI_VIEW_612_VALUE"
-	depth_max="${depth_max#"${depth_max%%[![:space:]]*}"}"
-	depth_max="${depth_max%"${depth_max##*[![:space:]]}"}"
-	if [ -n "$depth_max" ]; then
-		output_command="$output_command -maxdepth $(shell_quote "$depth_max")"
-	fi
-	
 	# The content match. -exec is used here as a CONDITION rather than an action: find
 	# takes the command's exit status as the test result, so this filters exactly the
 	# way -size or -type does and still composes with whatever action follows - which
@@ -600,8 +713,11 @@ update_time_controls()
 		"$dialog" "$window_uuid" 513 omc_disable
 	fi
 	
+	# The creation time row exists only on Apple platforms (platform_absent_ids)
 	local time_creation_choice="$OMC_ACTIONUI_VIEW_521_VALUE"
-	if [ -n "$time_creation_choice" ]; then
+	if ! control_is_here 522; then
+		:
+	elif [ -n "$time_creation_choice" ]; then
 		"$dialog" "$window_uuid" 522 omc_enable
 		"$dialog" "$window_uuid" 523 omc_enable
 	else
@@ -692,7 +808,7 @@ apply_control_defaults()
 	local control_key
 	local default_value
 	while IFS=$'\t' read -r control_id control_key default_value; do
-		if [ -n "$control_id" ]; then
+		if [ -n "$control_id" ] && control_is_here "$control_id"; then
 			"$dialog" "$window_uuid" "$control_id" "$default_value"
 		fi
 	done < "$defaults_path"
@@ -982,7 +1098,10 @@ set_all_combo_picker_options()
 	fi
 
 	# The extended attributes combo keeps its shipped list and appends the recents to it.
-	set_combo_picker_options "$XATTR_ID" \
-		"$extended_attributes_path" \
-		"$app_support_dir/recent_extended_attributes"
+	# Not on Linux, whose window has no such row (platform_absent_ids).
+	if control_is_here "$XATTR_ID"; then
+		set_combo_picker_options "$XATTR_ID" \
+			"$extended_attributes_path" \
+			"$app_support_dir/recent_extended_attributes"
+	fi
 }

@@ -27,7 +27,7 @@ if [ -n "$find_init_dir" ] && [ ! -d "$find_init_dir" ]; then
 fi
 
 if [ -z "$find_init_dir" ]; then
-	find_init_dir="/Users/$USER"
+	find_init_dir="$HOME"
 fi
 
 "$dialog" "$window_uuid" "$LOCATION_ID" "$find_init_dir"
