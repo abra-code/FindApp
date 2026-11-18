@@ -12,6 +12,14 @@
             "idealHeight": 620,
             "maxWidth": "infinity",
             "maxHeight": "infinity"
+        },
+        "frame:linux": {
+            "minWidth": 640,
+            "idealWidth": 660,
+            "minHeight": 700,
+            "idealHeight": 720,
+            "maxWidth": "infinity",
+            "maxHeight": "infinity"
         }
     },
     "children": [
@@ -596,6 +604,10 @@
                                             "frame": {
                                                 "width": 100,
                                                 "alignment": "leading"
+                                            },
+                                            "frame:linux": {
+                                                "width": 130,
+                                                "alignment": "leading"
                                             }
                                         }
                                     },
@@ -896,6 +908,10 @@
                                             "frame": {
                                                 "width": 112,
                                                 "alignment": "leading"
+                                            },
+                                            "frame:linux": {
+                                                "width": 150,
+                                                "alignment": "leading"
                                             }
                                         }
                                     },
@@ -1080,6 +1096,10 @@
                                             "frame": {
                                                 "width": 112,
                                                 "alignment": "leading"
+                                            },
+                                            "frame:linux": {
+                                                "width": 150,
+                                                "alignment": "leading"
                                             }
                                         }
                                     },
@@ -1171,6 +1191,10 @@
                                             "text": "Last Status Change:",
                                             "frame": {
                                                 "width": 112,
+                                                "alignment": "leading"
+                                            },
+                                            "frame:linux": {
+                                                "width": 150,
                                                 "alignment": "leading"
                                             }
                                         }
@@ -1293,6 +1317,10 @@
                                             "frame": {
                                                 "width": 106,
                                                 "alignment": "leading"
+                                            },
+                                            "frame:linux": {
+                                                "width": 130,
+                                                "alignment": "leading"
                                             }
                                         }
                                     },
@@ -1302,6 +1330,10 @@
                                             "text": "Minimum",
                                             "frame": {
                                                 "width": 62,
+                                                "alignment": "leading"
+                                            },
+                                            "frame:linux": {
+                                                "width": 84,
                                                 "alignment": "leading"
                                             }
                                         }
@@ -1335,6 +1367,10 @@
                                             "frame": {
                                                 "width": 106,
                                                 "alignment": "leading"
+                                            },
+                                            "frame:linux": {
+                                                "width": 130,
+                                                "alignment": "leading"
                                             }
                                         }
                                     },
@@ -1344,6 +1380,10 @@
                                             "text": "Maximum",
                                             "frame": {
                                                 "width": 62,
+                                                "alignment": "leading"
+                                            },
+                                            "frame:linux": {
+                                                "width": 84,
                                                 "alignment": "leading"
                                             }
                                         }
