@@ -66,7 +66,7 @@
                         }
                     },
                     "label": {
-                        "type": "Image",
+                        "type:apple": "Image",
                         "properties": {
                             "systemName": "chevron.up.chevron.down"
                         }
@@ -164,7 +164,7 @@
                                             }
                                         },
                                         "label": {
-                                            "type": "Image",
+                                            "type:apple": "Image",
                                             "properties": {
                                                 "systemName": "chevron.up.chevron.down"
                                             }
@@ -282,7 +282,7 @@
                                             }
                                         },
                                         "label": {
-                                            "type": "Image",
+                                            "type:apple": "Image",
                                             "properties": {
                                                 "systemName": "chevron.up.chevron.down"
                                             }
@@ -460,7 +460,7 @@
                                             }
                                         },
                                         "label": {
-                                            "type": "Image",
+                                            "type:apple": "Image",
                                             "properties": {
                                                 "systemName": "chevron.up.chevron.down"
                                             }
@@ -1527,7 +1527,7 @@
                                         }
                                     },
                                     "label": {
-                                        "type": "Image",
+                                        "type:apple": "Image",
                                         "properties": {
                                             "systemName": "chevron.up.chevron.down"
                                         }
@@ -1637,7 +1637,7 @@
                                         }
                                     },
                                     "label": {
-                                        "type": "Image",
+                                        "type:apple": "Image",
                                         "properties": {
                                             "systemName": "chevron.up.chevron.down"
                                         }
@@ -1720,7 +1720,7 @@
                         }
                     },
                     "label": {
-                        "type": "Image",
+                        "type:apple": "Image",
                         "properties": {
                             "systemName": "chevron.up.chevron.down"
                         }
