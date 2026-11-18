@@ -63,6 +63,10 @@
                         "frame": {
                             "width": 24,
                             "height": 21
+                        },
+                        "frame:linux": {
+                            "width": 24,
+                            "height": 30
                         }
                     },
                     "label": {
@@ -161,6 +165,10 @@
                                             "frame": {
                                                 "width": 24,
                                                 "height": 21
+                                            },
+                                            "frame:linux": {
+                                                "width": 24,
+                                                "height": 30
                                             }
                                         },
                                         "label": {
@@ -279,6 +287,10 @@
                                             "frame": {
                                                 "width": 24,
                                                 "height": 21
+                                            },
+                                            "frame:linux": {
+                                                "width": 24,
+                                                "height": 30
                                             }
                                         },
                                         "label": {
@@ -457,6 +469,10 @@
                                             "frame": {
                                                 "width": 24,
                                                 "height": 21
+                                            },
+                                            "frame:linux": {
+                                                "width": 24,
+                                                "height": 30
                                             }
                                         },
                                         "label": {
@@ -1524,6 +1540,10 @@
                                         "frame": {
                                             "width": 24,
                                             "height": 21
+                                        },
+                                        "frame:linux": {
+                                            "width": 24,
+                                            "height": 30
                                         }
                                     },
                                     "label": {
@@ -1634,6 +1654,10 @@
                                         "frame": {
                                             "width": 24,
                                             "height": 21
+                                        },
+                                        "frame:linux": {
+                                            "width": 24,
+                                            "height": 30
                                         }
                                     },
                                     "label": {
@@ -1717,6 +1741,10 @@
                         "frame": {
                             "width": 24,
                             "height": 21
+                        },
+                        "frame:linux": {
+                            "width": 24,
+                            "height": 30
                         }
                     },
                     "label": {
