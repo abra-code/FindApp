@@ -1,0 +1,282 @@
+# Release: Find's Linux archives, Find-<version>-linux-<arch>.tar.gz with their .sha256, for x86_64 and
+# aarch64, each made and tested on a machine of that architecture.
+#
+#   build   on each architecture, in a Fedora container: downloads the released Linux AppletBuilder of
+#           COMMAND_WORKSHOP_VERSION for that architecture, checks it against the checksum pinned
+#           below, installs it with its install.sh (which installs the command-engine and Swift
+#           runtime packages), and runs its make-applet-linux-release.sh on Find.app: a build (which
+#           compiles nothing: it copies AppletBuilder's engine into Find), Find's tests (Tests/), and
+#           the archive, whose install.sh downloads the packages from the same Command Workshop release.
+#           Runs as a user, not root, as the tests would on a user's machine.
+#   check   each architecture's archive, installed with its own install.sh on fresh Debian 13, Ubuntu
+#           26.04 and Fedora 45: the packages are downloaded and checked, Find is copied in place and
+#           registered, its install-applet.sh --check finds every library and the registration, and
+#           its plister (a program of the archive's) reads its Info.plist.
+#   attach  with "attach": uploads the archives and their .sha256 files to the GitHub release of the
+#           tag, which must exist; files of the same name are replaced.
+#
+# The ref is a tag such as v2.1, which must be "v" and Find.app's CFBundleVersion, or a branch for a
+# trial (which cannot be attached). The macOS build is made, signed and notarized on a Mac, and
+# uploaded by hand.
+#
+# Until Find is built with a Command Workshop release that ships make-applet-linux-release.sh (6.0.1
+# or later), the workflow puts the copies in .github/linux-release/ into the downloaded AppletBuilder.
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Tag to build, such as v2.1 (it must match Find.app''s CFBundleVersion), or a branch for a trial'
+        required: true
+        type: string
+      attach:
+        description: 'Upload the Linux archives to the GitHub release of the tag'
+        required: true
+        type: choice
+        default: none
+        options:
+          - none
+          - linux
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.ref }}
+  cancel-in-progress: false
+
+env:
+  # The Command Workshop release Find is built with, and the SHA-256 of its Linux AppletBuilder archives
+  # (AppletBuilder-<version>-linux-<arch>.tar.gz.sha256 on the release), pinned here: a file replaced
+  # on the release is refused.
+  COMMAND_WORKSHOP_VERSION: '6.0.0'
+  APPLETBUILDER_SHA256_X86_64: 'fcdc47c2e2188808e53d05ef46ce50b1b0494073bd8df9a56c9b41d2278575f8'
+  APPLETBUILDER_SHA256_AARCH64: '8531891e39b4569a299f8769abdc8e9eefaf02d461db137d27ae34b38f6d477c'
+
+jobs:
+  prepare:
+    name: Read the ref
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        # Without -e: every command's status is checked where it runs (|| exit 1).
+        shell: bash --noprofile --norc {0}
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      commit: ${{ steps.read.outputs.commit }}
+    steps:
+      # Actions are named by commit, which cannot be moved as a tag can; the comment names its release.
+      # The other jobs check out the commit read here (a full hash), so all of them build what was checked.
+      - name: Check out the ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Read the version and the commit
+        id: read
+        env:
+          REF: ${{ inputs.ref }}
+          ATTACH: ${{ inputs.attach }}
+        run: |
+          # The <string> on the line after <key>CFBundleVersion</key> (the plist is XML)
+          version="$(/usr/bin/sed -n '/<key>CFBundleVersion<\/key>/{n;s/.*<string>\([0-9][0-9.]*\)<\/string>.*/\1/p;}' Find.app/Contents/Info.plist | /usr/bin/head -n 1)"
+          commit="$(/usr/bin/git rev-parse HEAD)"
+          if [ -z "$version" ] || [ -z "$commit" ]; then
+            echo "::error::cannot read the version ('$version') from Find.app/Contents/Info.plist or the commit ('$commit')"
+            exit 1
+          fi
+          /usr/bin/git show-ref --verify --quiet "refs/tags/$REF"
+          tagged=$?
+          if [ "$tagged" -eq 0 ] && [ "$REF" != "v$version" ]; then
+            echo "::error::the tag $REF does not match the version $version in Find.app/Contents/Info.plist (expected v$version)"
+            exit 1
+          fi
+          if [ "$tagged" -ne 0 ] && [ "$ATTACH" != none ]; then
+            echo "::error::$REF is not a tag: only a tag's archives can be attached to a release"
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "commit=$commit"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build and test (${{ matrix.arch }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: fedora:45
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash --noprofile --norc {0}
+    steps:
+      # tar and gzip for the archives, findutils for GNU find (Find's searches and the scripts), perl
+      # and gawk for Find's tests, shadow-utils and util-linux for the user the build and tests run as.
+      # curl only when the image has none: its curl-minimal would conflict with the curl package
+      - name: Install the tools
+        run: |
+          tools=(tar gzip findutils diffutils perl-interpreter gawk shadow-utils util-linux)
+          if [ ! -x /usr/bin/curl ]; then
+            tools+=(curl)
+          fi
+          dnf -y -q install "${tools[@]}" || exit 1
+
+      - name: Check out Find
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          path: FindApp
+          persist-credentials: false
+
+      - name: Get AppletBuilder
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          case "$ARCH" in
+            x86_64) expected="$APPLETBUILDER_SHA256_X86_64" ;;
+            aarch64) expected="$APPLETBUILDER_SHA256_AARCH64" ;;
+            *) echo "::error::unknown architecture $ARCH"; exit 1 ;;
+          esac
+          name="AppletBuilder-$COMMAND_WORKSHOP_VERSION-linux-$ARCH"
+          url="https://github.com/abra-code/OMC/releases/download/v$COMMAND_WORKSHOP_VERSION/$name.tar.gz"
+          /usr/bin/curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error --output "$RUNNER_TEMP/$name.tar.gz" "$url" || exit 1
+          sum="$(/usr/bin/sha256sum "$RUNNER_TEMP/$name.tar.gz" | /usr/bin/cut -d ' ' -f 1)"
+          if [ "$sum" != "$expected" ]; then
+            echo "::error::$name.tar.gz has SHA-256 $sum, not the pinned $expected"
+            exit 1
+          fi
+          /usr/bin/tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP" || exit 1
+          echo "APPLETBUILDER_ARCHIVE_FOLDER=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
+
+      # As root (the container's user): install.sh installs the packages, then AppletBuilder for the
+      # user the build runs as
+      - name: Install AppletBuilder
+        run: |
+          /usr/sbin/useradd --create-home builder || exit 1
+          "$APPLETBUILDER_ARCHIVE_FOLDER/install.sh" --yes --no-register --to /home/builder/Applications || exit 1
+          linux="/home/builder/Applications/AppletBuilder.app/Contents/Resources/Linux"
+          # Temporary, until a Command Workshop release ships the scripts (see .github/linux-release)
+          /bin/cp FindApp/.github/linux-release/make-applet-linux-release.sh FindApp/.github/linux-release/make-applet-archive.sh "$linux/" || exit 1
+          /bin/chmod 755 "$linux/make-applet-linux-release.sh" "$linux/make-applet-archive.sh" || exit 1
+          # Find's bundle and tests where the user can write beside them (the release script writes
+          # nothing into them, but the tests' default scratch folder is the system's)
+          /bin/mkdir -p /home/builder/FindApp || exit 1
+          /bin/cp -a FindApp/Find.app FindApp/Tests /home/builder/FindApp/ || exit 1
+          /bin/chown -R builder: /home/builder/Applications /home/builder/FindApp || exit 1
+
+      - name: Build, test and make the archive
+        run: |
+          /usr/sbin/runuser -u builder -- /bin/bash --noprofile --norc -c \
+            'cd "$HOME" && "$HOME/Applications/AppletBuilder.app/Contents/Resources/Linux/make-applet-linux-release.sh" FindApp/Find.app dist' || exit 1
+          /bin/mkdir -p "$RUNNER_TEMP/dist" || exit 1
+          /bin/cp /home/builder/dist/Find-*.tar.gz /home/builder/dist/Find-*.tar.gz.sha256 "$RUNNER_TEMP/dist/" || exit 1
+          /bin/ls -l "$RUNNER_TEMP/dist"
+
+      - name: Keep the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: find-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dist
+          if-no-files-found: error
+
+  check:
+    name: Install on ${{ matrix.system }} (${{ matrix.arch }})
+    needs: [prepare, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+        system: ['debian:13', 'ubuntu:26.04', 'fedora:45']
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.system }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash --noprofile --norc {0}
+    steps:
+      # Only what the check itself needs: install.sh installs the rest, as on a user's machine.
+      - name: Install the check's tools
+        run: |
+          if [ -x /usr/bin/apt-get ]; then
+            apt-get -q -y -o Dpkg::Use-Pty=0 update || exit 1
+            DEBIAN_FRONTEND=noninteractive apt-get -q -y -o Dpkg::Use-Pty=0 install --no-install-recommends ca-certificates tar gzip curl || exit 1
+          else
+            # curl only when the image has none: its curl-minimal would conflict with the curl package
+            tools=(tar gzip)
+            if [ ! -x /usr/bin/curl ]; then
+              tools+=(curl)
+            fi
+            dnf -y -q install "${tools[@]}" || exit 1
+          fi
+
+      - name: Get the archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: find-${{ needs.prepare.outputs.version }}-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dist
+
+      - name: Install and check
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          cd "$RUNNER_TEMP/dist" || exit 1
+          /usr/bin/sha256sum -c "Find-$VERSION-linux-$ARCH.tar.gz.sha256" || exit 1
+          /usr/bin/tar -xzf "Find-$VERSION-linux-$ARCH.tar.gz" || exit 1
+          # As root: the packages are installed without asking; Find goes to root's ~/Applications and
+          # is registered (app list, Services list) as for a user, which --check counts
+          "./Find-$VERSION-linux-$ARCH/install.sh" --yes || exit 1
+          app="$HOME/Applications/Find.app"
+          "$app/Contents/Linux/install-applet.sh" --check || exit 1
+          # A program of the archive's own runs: the engine's plister reads Find's version
+          read_version="$("$app/Contents/Frameworks/Command.framework/Support/plister" get value "$app/Contents/Info.plist" /CFBundleVersion)"
+          if [ "$read_version" != "$VERSION" ]; then
+            echo "::error::Find's plister read version '$read_version', expected $VERSION"
+            exit 1
+          fi
+          echo "Find $read_version installed and checked"
+
+  attach:
+    name: Attach to the release
+    if: ${{ inputs.attach != 'none' }}
+    needs: [prepare, build, check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash --noprofile --norc {0}
+    permissions:
+      contents: write
+    steps:
+      - name: Get the archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: find-${{ needs.prepare.outputs.version }}-linux-*
+          path: ${{ runner.temp }}/release
+          merge-multiple: true
+
+      - name: Upload to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.ref }}
+        run: |
+          cd "$RUNNER_TEMP/release" || exit 1
+          /usr/bin/sha256sum -c ./*.sha256 || exit 1
+          /usr/bin/gh release upload "$TAG" ./* --clobber -R "$GITHUB_REPOSITORY"
