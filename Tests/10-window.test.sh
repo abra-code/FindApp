@@ -8,8 +8,9 @@ section "preconditions"
 # itself - minted at run time, so no document declares it. Named here, before the
 # first handler runs, because the check is applied at write time.
 declare_combo_item_ids
-_json_name=$(/usr/bin/plutil -extract COMMAND_LIST.1.ACTIONUI_WINDOW.JSON_NAME raw -o - \
-    "$OMCTEST_APP/Contents/Resources/Command.json" 2>/dev/null)
+# Read with the engine's plister, which both systems have (plutil is macOS's only)
+_json_name=$("$OMC_OMC_SUPPORT_PATH/plister" get value \
+    "$OMCTEST_APP/Contents/Resources/Command.json" /COMMAND_LIST/1/ACTIONUI_WINDOW/JSON_NAME 2>/dev/null)
 check "the manifest opens an ActionUI window" "Find" "$_json_name"
 check "and that document is in the bundle" "yes" \
     "$([ -f "$OMCTEST_APP/Contents/Resources/Base.lproj/$_json_name.json" ] && echo yes || echo no)"
