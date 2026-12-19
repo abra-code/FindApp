@@ -18,9 +18,6 @@
 # The ref is a tag such as v2.1, which must be "v" and Find.app's CFBundleVersion, or a branch for a
 # trial (which cannot be attached). The macOS build is made, signed and notarized on a Mac, and
 # uploaded by hand.
-#
-# Until Find is built with a Command Workshop release that ships make-applet-linux-release.sh (6.0.1
-# or later), the workflow puts the copies in .github/linux-release/ into the downloaded AppletBuilder.
 
 name: Release
 
@@ -51,9 +48,9 @@ env:
   # The Command Workshop release Find is built with, and the SHA-256 of its Linux AppletBuilder archives
   # (AppletBuilder-<version>-linux-<arch>.tar.gz.sha256 on the release), pinned here: a file replaced
   # on the release is refused.
-  COMMAND_WORKSHOP_VERSION: '6.0.0'
-  APPLETBUILDER_SHA256_X86_64: 'fcdc47c2e2188808e53d05ef46ce50b1b0494073bd8df9a56c9b41d2278575f8'
-  APPLETBUILDER_SHA256_AARCH64: '8531891e39b4569a299f8769abdc8e9eefaf02d461db137d27ae34b38f6d477c'
+  COMMAND_WORKSHOP_VERSION: '6.0.1'
+  APPLETBUILDER_SHA256_X86_64: 'a300521f38f089b6ce2efeeffc351bd691162fce7820ba5541e2af2f7d1669fc'
+  APPLETBUILDER_SHA256_AARCH64: 'c5fbc8019a7110ba5e258a88d98f56d25d90658b08e3fb148cea1c21fb57eeb0'
 
 jobs:
   prepare:
@@ -166,10 +163,6 @@ jobs:
         run: |
           /usr/sbin/useradd --create-home builder || exit 1
           "$APPLETBUILDER_ARCHIVE_FOLDER/install.sh" --yes --no-register --to /home/builder/Applications || exit 1
-          linux="/home/builder/Applications/AppletBuilder.app/Contents/Resources/Linux"
-          # Temporary, until a Command Workshop release ships the scripts (see .github/linux-release)
-          /bin/cp FindApp/.github/linux-release/make-applet-linux-release.sh FindApp/.github/linux-release/make-applet-archive.sh "$linux/" || exit 1
-          /bin/chmod 755 "$linux/make-applet-linux-release.sh" "$linux/make-applet-archive.sh" || exit 1
           # Find's bundle and tests where the user can write beside them (the release script writes
           # nothing into them, but the tests' default scratch folder is the system's)
           /bin/mkdir -p /home/builder/FindApp || exit 1
