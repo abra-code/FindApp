@@ -1,9 +1,9 @@
 # Find.app
 ![Find Icon](Icon/Find-macOS-256x256@1x.png)
 
-Find.app - macOS GUI applet for "find" command line tool
+Find.app - macOS and Linux GUI applet for "find" command line tool
 
-The applet is built with OMC engine:
+The applet is built with Command Workshop engine:
 https://github.com/abra-code/OMC
 
 Getting started
