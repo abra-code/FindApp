@@ -52,9 +52,9 @@ env:
   # The Command Workshop release Find is built with, and the SHA-256 of its Linux AppletBuilder archives
   # (AppletBuilder-<version>-linux-<arch>.tar.gz.sha256 on the release), pinned here: a file replaced
   # on the release is refused.
-  COMMAND_WORKSHOP_VERSION: '6.0.1'
-  APPLETBUILDER_SHA256_X86_64: 'a300521f38f089b6ce2efeeffc351bd691162fce7820ba5541e2af2f7d1669fc'
-  APPLETBUILDER_SHA256_AARCH64: 'c5fbc8019a7110ba5e258a88d98f56d25d90658b08e3fb148cea1c21fb57eeb0'
+  COMMAND_WORKSHOP_VERSION: '6.1.0'
+  APPLETBUILDER_SHA256_X86_64: 'c0b20799729408f885647010dc24dd021bd9575b896ef7041b110f5559511a54'
+  APPLETBUILDER_SHA256_AARCH64: '7b834047ebf17f99f53d24f0a6adc61797f61601ba73a33435d88b58d273c2a5'
 
 jobs:
   prepare:
